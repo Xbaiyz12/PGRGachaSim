@@ -171,6 +171,11 @@
     ],
     "S": [
       {
+        "name": "卡俄斯·卡俄斯",
+        "figure": "https://patchwiki.biligame.com/images/zspms/d/d7/c5iekvwi0ox067h77010aadz97qi4mw.png",
+        "mainIcon": "https://patchwiki.biligame.com/images/zspms/8/8c/1noxk9mgkz0b2u1qezxzahc4329l65p.png"
+      },
+      {
         "name": "阿德莱德·破渊",
         "mainIcon": "https://prod-alicdn-community.kurobbs.com/forum/957256e9a68249de85c2c44fa2f7050620260904.png",
         "shardsIcon": "https://patchwiki.biligame.com/images/zspms/3/3f/4ize19666csbgiyt0mvhmqvmmoo5raa.png",
@@ -603,6 +608,10 @@
   },
   "weapons": {
     "6": [
+      {
+        "name": "阿特洛波斯之裁",
+        "mainIcon": "https://patchwiki.biligame.com/images/zspms/8/8f/t0clu8jr8w3s02vnq8u2sy6j2hqss94.png"
+      },
       {
         "name": "不孤航炬",
         "mainIcon": "https://prod-alicdn-community.kurobbs.com/forum/d94600e43f244fcc88425782415c4e4b20260908.png"
@@ -1516,6 +1525,10 @@
   "support": {
     "S": [
       {
+        "name": "提安马特",
+        "mainIcon": "https://patchwiki.biligame.com/images/zspms/b/bc/3e1ogwxnmagye33vsxezd7fmcdoeenw.png"
+      },
+      {
         "name": "凯尔派",
         "mainIcon": "https://prod-alicdn-community.kurobbs.com/forum/23c430df614c436485342b0d369fd81c20260907.png"
       },
@@ -1734,7 +1747,7 @@
       "target": "S级角色",
       "total": 60,
       "up_s": [
-        "莱亚·祈星"
+        "卡俄斯·卡俄斯"
       ],
       "weights": {
         "S": 0.5,
@@ -1753,7 +1766,7 @@
       "target": "S级角色",
       "total": 100,
       "up_s": [
-        "莱亚·祈星"
+        "卡俄斯·卡俄斯"
       ],
       "weights": {
         "S": 1.5,
@@ -1797,7 +1810,7 @@
       "target": "6星武器",
       "total": 30,
       "up_w6": [
-        "扭曲缎带的边陲"
+        "阿特洛波斯之裁"
       ],
       "weights": {
         "6": 2.5,
@@ -1843,7 +1856,7 @@
         "cogs": 16.06
       },
       "up_s": [
-        "聆璃"
+        "提安马特"
       ],
       "up_rate_s": 80
     }
@@ -1909,6 +1922,16 @@
     "卡穆·狂犬"
   ],
   "versions": [
+    {
+      "name": "V5.0 愿你生于明日·卡俄斯",
+      "icon": "https://prod-alicdn-community.kurobbs.com/forum/e4cefed9c87648dfb6d040536ce6a2bf20261123.png",
+      "role": "卡俄斯·卡俄斯",
+      "roles": [
+        "卡俄斯·卡俄斯"
+      ],
+      "weapon": "阿特洛波斯之裁",
+      "support": "提安马特"
+    },
     {
       "name": "V4.9 流光抛诸寰宇·祈星",
       "icon": "https://prod-alicdn-community.kurobbs.com/forum/128ab9a1eca44752aba3e716aa435dcb20261010.jpeg",
