@@ -9,6 +9,8 @@ dependencies = [
     "httpx",
     "jinja2",
     "sqlmodel",
+    "pillow",
+    "numpy",
 ]
 
 [build-system]

@@ -32,6 +32,12 @@ GACHA_SIM_CONFIG_DEFAULT: Dict[str, GSC] = {
         desc="图片渲染失败时，自动回退为纯文本发送结果",
         data=True,
     ),
+    "PGRGachaRenderEngine": GsStrConfig(
+        title="渲染引擎",
+        desc="出图方式：pil 使用本地 PIL 直接绘制（默认，速度快、无需浏览器）；html 使用原有 HTML 模板渲染（外置渲染/pytakumi/Playwright）",
+        data="pil",
+        options=["pil", "html"],
+    ),
     "PGRGachaRemoteRenderEnable": GsBoolConfig(
         title="外置渲染开关",
         desc="开启后将使用外置渲染服务，失败时自动回退到本地渲染",
