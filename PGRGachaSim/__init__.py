@@ -267,12 +267,13 @@ async def _do_draw(bot: Bot, ev: Event, pool_id: str, count: int, version_name: 
         up_count=pity["up_count"],
         since_up=pity["since_up"],
     )
+    at_sender = bool(ev.group_id)
     if image is not None:
-        await bot.send(MessageSegment.image(image))
+        await bot.send(MessageSegment.image(image), at_sender=at_sender)
     elif GachaSimConfig.get_config("PGRGachaTextFallback").data:
-        await bot.send(format_text_result(results, pool_name, signature_code), bool(ev.group_id))
+        await bot.send((" " if at_sender else "") + format_text_result(results, pool_name, signature_code), at_sender)
     else:
-        await bot.send("图片渲染失败", bool(ev.group_id))
+        await bot.send("图片渲染失败", at_sender)
 
 
 async def _ask_up_pool_choice(bot: Bot, ev: Event) -> str | None:
@@ -646,6 +647,8 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
         # 缺一张就不发合并转发：凑不齐的转发会变成单条图，语义上误导用户
         if batches and len(images) == len(batches) and all(image is not None for image in images):
             nodes = [MessageSegment.image(image) for image in images if image is not None]
+            if at_sender:
+                await bot.send(" 百连结果已完成", at_sender=True)
             await bot.send(MessageSegment.node(nodes))
             return
         logger.warning("[战双·模拟抽卡] 百连合并转发有图缺失，回退汇总图")
@@ -672,10 +675,10 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
                 lines.append(f"{rarity_text} {result['name']}{up_tag} · 第{result['pity_count']}抽")
         else:
             lines.append("本次百连未出现 5★ 及以上")
-        await bot.send("\n".join(lines), at_sender)
+        await bot.send((" " if at_sender else "") + "\n".join(lines), at_sender)
         return
 
-    await bot.send(MessageSegment.image(image))
+    await bot.send(MessageSegment.image(image), at_sender=at_sender)
 
 
 @sv_gacha.on_fullmatch(("抽卡百连", "战双抽卡百连"), block=True)
@@ -751,7 +754,7 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
     if not text:
         image = await render_pool_select(version_cards, prefix, "版本卡池") if version_cards else None
         if image is not None:
-            await bot.send(MessageSegment.image(image))
+            await bot.send(MessageSegment.image(image), at_sender=at_sender)
             specials = [
                 (index, label)
                 for index, (option_id, label) in enumerate(options, 1)
@@ -762,14 +765,14 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
                 mark = "（当前）" if options[index - 1][0] == current else ""
                 lines.append(f"{index}. {label}{mark}")
             lines.append(f"\n回复 {prefix}切换卡池 编号 选择，之后 {prefix}抽卡 使用选中卡池")
-            await bot.send("\n".join(lines), at_sender)
+            await bot.send((" " if at_sender else "") + "\n".join(lines), at_sender)
             return
         lines = [f"当前可选卡池（共 {len(options)} 个）："]
         for index, (option_id, label) in enumerate(options, 1):
             mark = "（当前）" if option_id == current else ""
             lines.append(f"{index}. {label}{mark}")
         lines.append(f"\n回复 {prefix}切换卡池 编号 选择，之后 {prefix}抽卡 使用选中卡池")
-        await bot.send("\n".join(lines), at_sender)
+        await bot.send((" " if at_sender else "") + "\n".join(lines), at_sender)
         return
 
     selected_id = ""
