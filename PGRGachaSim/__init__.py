@@ -154,20 +154,23 @@ def _up_versions(versions: list[VersionData]) -> list[VersionData]:
 _CHAR_UP_PREFIXES = ("char_theme:", "char_fate:", "char_collab:", "char_collab_fate:")
 # 联动角色池：官方为在当期联动角色中任选其一 UP、出 S 100% 为所选角色，不能多人均分
 _COLLAB_CHAR_POOL_TYPES = ("char_collab", "char_collab_fate")
+# 单 UP 角色池：官方主题/命运主题/联动狙击每期只有一个 UP 占满 S 级 100%，
+# 配置或自动同步若写入多个名字，未显式指定角色时只锁定首位，避免概率被均分
+_SINGLE_UP_CHAR_POOL_TYPES = ("char_theme", "char_fate", *_COLLAB_CHAR_POOL_TYPES)
 
 
 def _lock_pool_up(pool: dict, up_name: str) -> dict:
     """把角色池的 UP 锁定为单个角色，返回新 dict。
 
     - 显式指定（池类型:角色名）时直接用该角色；
-    - 联动角色池未指定时回退 up_s 名单首位（名单首位约定为当期联动 UP），
-      避免历史选择的裸池把多个联动角色塞进 UP 池均分概率。
+    - 单 UP 角色池未指定时回退 up_s 名单首位，避免历史选择的裸池或
+      自动同步写入的多个 UP 被均分概率。
     """
     pool_type = pool["type"] if "type" in pool else ""
     if up_name:
         pool = pool.copy()
         pool["up_s"] = [up_name]
-    elif pool_type in _COLLAB_CHAR_POOL_TYPES:
+    elif pool_type in _SINGLE_UP_CHAR_POOL_TYPES:
         names = pool["up_s"] if "up_s" in pool else []
         if names:
             pool = pool.copy()
@@ -926,7 +929,7 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
             image = await render_pool_select(version_cards, prefix, "版本卡池", collab_cards, "联动卡池")
         if image is not None:
             await bot.send(MessageSegment.image(image))
-            # 联动池编号已画在右侧联动卡池列里，文字只列非角色池，避免刷屏
+            # 联动池编号已画在卡池图里，文字只列非角色池，避免刷屏
             specials = [
                 (index, label)
                 for index, (option_id, label) in enumerate(options, 1)
@@ -1109,7 +1112,7 @@ async def draw_record(bot: Bot, ev: Event) -> None:
         return
 
     shown = records[:20]
-    lines = [f"共 {len(records)} 条高稀有度记录（仅显示最近 {len(shown)} 条）："]
+    lines = [f"最近 {len(records)} 条高稀有度记录（仅显示最近 {len(shown)} 条）："]
     for record in shown:
         up_tag = " [UP]" if record["is_up"] and str(record["rarity"]) == "6" else ""
         rarity_str = str(record["rarity"])

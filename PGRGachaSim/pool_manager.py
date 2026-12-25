@@ -49,7 +49,7 @@ def _parse_items(raw: object) -> list[GachaItem]:
         if not isinstance(name, str) or not name:
             continue
         item = GachaItem(name=name)
-        for key in ("mainIcon", "shardsIcon", "figure"):
+        for key in ("mainIcon", "shardsIcon", "figure", "promo"):
             value = entry.get(key)
             if not isinstance(value, str) or not value:
                 continue
@@ -57,8 +57,10 @@ def _parse_items(raw: object) -> list[GachaItem]:
                 item["mainIcon"] = value
             elif key == "shardsIcon":
                 item["shardsIcon"] = value
-            else:
+            elif key == "figure":
                 item["figure"] = value
+            else:
+                item["promo"] = value
         items.append(item)
     return items
 

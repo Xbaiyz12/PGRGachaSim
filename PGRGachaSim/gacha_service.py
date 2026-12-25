@@ -18,6 +18,8 @@ class GachaItem(TypedDict, total=False):
     mainIcon: str
     shardsIcon: str
     figure: str
+    # 联动角色官方宣传图（卡池选择图联动卡优先使用）
+    promo: str
 
 
 class GachaResult(TypedDict):
