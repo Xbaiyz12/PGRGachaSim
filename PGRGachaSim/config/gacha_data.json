@@ -1,5 +1,5 @@
 {
-  "_comment": "数据提取自 BWIKI 战双帕弥什「新抽卡模拟器」；概率权重为官方模拟器数值。up 为示例，按当期卡池修改。",
+  "_comment": "概率权重对齐官方研发说明与概率公示：构造体 S 基础 0.5%（主题/命运主题 UP 占 S 级 100%），命运池每轮在 80~100 抽随机保底；狙击武器 6★ 5% / 5★ 15% / 30 抽保底 / 80% UP 且启用校准系统；辅助机 S 5.82% / 20 抽保底 / 80% UP 且无校准系统（当期新辅助机 100%）。各池 weights 已归一为合计 100。up 为示例，按当期卡池修改。",
   "characters": {
     "B": [
       {
@@ -1733,14 +1733,15 @@
       "total": 60,
       "weights": {
         "S": 0.5,
-        "AB": 13.95,
-        "fragment": 22.11,
-        "memory": 28.39,
-        "overclock": 14.42,
-        "exp": 4.81,
-        "cogs": 14.42
+        "AB": 14.1491,
+        "fragment": 22.4255,
+        "memory": 28.7952,
+        "overclock": 14.6258,
+        "exp": 4.8786,
+        "cogs": 14.6258
       },
-      "up_rate_s": 0
+      "up_rate_s": 0,
+      "calibration": false
     },
     "char_theme": {
       "name": "主题研发",
@@ -1752,14 +1753,15 @@
       ],
       "weights": {
         "S": 0.5,
-        "AB": 13.95,
-        "fragment": 22.11,
-        "memory": 28.39,
-        "overclock": 14.42,
-        "exp": 4.81,
-        "cogs": 14.42
+        "AB": 14.1491,
+        "fragment": 22.4255,
+        "memory": 28.7952,
+        "overclock": 14.6258,
+        "exp": 4.8786,
+        "cogs": 14.6258
       },
-      "up_rate_s": 70
+      "up_rate_s": 100,
+      "calibration": false
     },
     "char_fate": {
       "name": "命运主题研发",
@@ -1771,14 +1773,15 @@
       ],
       "weights": {
         "S": 1.5,
-        "AB": 13.95,
-        "fragment": 22.11,
-        "memory": 28.39,
-        "overclock": 14.42,
-        "exp": 4.81,
-        "cogs": 14.42
+        "AB": 14.0069,
+        "fragment": 22.2002,
+        "memory": 28.5058,
+        "overclock": 14.4788,
+        "exp": 4.8296,
+        "cogs": 14.4787
       },
-      "up_rate_s": 70
+      "up_rate_s": 100,
+      "calibration": false
     },
     "char_collab": {
       "name": "联动成员狙击",
@@ -1796,14 +1799,15 @@
       ],
       "weights": {
         "S": 0.5,
-        "AB": 13.95,
-        "fragment": 22.11,
-        "memory": 28.39,
-        "overclock": 14.42,
-        "exp": 4.81,
-        "cogs": 14.42
+        "AB": 14.1491,
+        "fragment": 22.4255,
+        "memory": 28.7952,
+        "overclock": 14.6258,
+        "exp": 4.8786,
+        "cogs": 14.6258
       },
-      "up_rate_s": 100
+      "up_rate_s": 100,
+      "calibration": false
     },
     "weapon": {
       "name": "武器研发",
@@ -1814,14 +1818,15 @@
         "阿特洛波斯之裁"
       ],
       "weights": {
-        "6": 2.5,
-        "5": 15,
+        "6": 5.0,
+        "5": 15.0,
         "4": 33.4,
         "3": 27.9,
         "overclock": 9.35,
         "cogs": 9.35
       },
-      "up_rate_w6": 80
+      "up_rate_w6": 80,
+      "calibration": true
     },
     "weapon_collab": {
       "name": "联动武器狙击",
@@ -1833,14 +1838,15 @@
         "★黑岩巨炮"
       ],
       "weights": {
-        "6": 1.2,
+        "6": 5.0,
         "5": 15.0,
         "4": 33.4,
         "3": 27.9,
         "overclock": 9.35,
         "cogs": 9.35
       },
-      "up_rate_w6": 100
+      "up_rate_w6": 80,
+      "calibration": true
     },
     "support_unit": {
       "name": "辅助机研发",
@@ -1849,17 +1855,18 @@
       "total": 20,
       "weights": {
         "S": 5.82,
-        "A": 14.14,
-        "exp": 20.72,
-        "overclock": 11.02,
-        "skill": 16.31,
-        "fragment": 13.42,
-        "cogs": 16.06
+        "A": 14.5272,
+        "exp": 21.2873,
+        "overclock": 11.3217,
+        "skill": 16.7566,
+        "fragment": 13.7875,
+        "cogs": 16.4997
       },
       "up_s": [
         "提安马特"
       ],
-      "up_rate_s": 80
+      "up_rate_s": 100,
+      "calibration": false
     }
   },
   "standard_s": [

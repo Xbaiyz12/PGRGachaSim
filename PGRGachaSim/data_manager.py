@@ -73,6 +73,7 @@ class DataManager:
             total_count=pity.total_count,
             up_count=pity.up_count,
             since_up=pity.since_up,
+            fate_target=pity.fate_target,
         )
 
     @staticmethod
@@ -88,6 +89,7 @@ class DataManager:
             pity["total_count"],
             pity["up_count"],
             pity["since_up"],
+            pity["fate_target"],
         )
 
     @staticmethod

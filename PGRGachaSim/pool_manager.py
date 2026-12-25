@@ -156,6 +156,9 @@ def _parse_pool(pool_id: str, raw: object) -> PoolData | None:
                 pool["up_rate_s"] = float(value)
             else:
                 pool["up_rate_w6"] = float(value)
+    calibration = raw.get("calibration")
+    if isinstance(calibration, bool):
+        pool["calibration"] = calibration
     return pool
 
 

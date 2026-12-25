@@ -184,6 +184,10 @@ def _apply_version_up(pool: dict, pool_type: str, version_data: dict) -> dict:
         updated["up_w6"] = weapon_names
     elif pool_type == "support_unit" and support_names:
         updated["up_s"] = support_names
+        up_versions = _up_versions(versions)
+        latest_name = up_versions[0]["name"] if up_versions and "name" in up_versions[0] else ""
+        # 官方：新 S 级角色对应的辅助机上线期间占 S 级出率 100%；过往辅助机为 80% 且无校准系统
+        updated["up_rate_s"] = 100.0 if version_data.get("name") == latest_name else 80.0
     return updated
 
 
@@ -1020,6 +1024,9 @@ async def query_pity(bot: Bot, ev: Event) -> None:
             f"• {name}：当前已垫 {p.current_count} 抽"
             f"（总抽数 {p.total_count} ｜ 6★UP ×{p.up_count} ｜ 距上次 UP {p.since_up} 抽）"
         )
+        if p.pool_type == "char_fate":
+            target_text = f"第 {p.fate_target} 抽" if 80 <= p.fate_target <= 100 else "80~100 抽随机"
+            status_line += f" [本轮保底：{target_text}]"
         if p.guaranteed_up:
             status_line += " [大保底已就绪]"
         lines.append(status_line)

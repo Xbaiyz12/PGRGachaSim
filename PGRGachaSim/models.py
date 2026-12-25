@@ -32,6 +32,7 @@ class PGRGachaPity(BaseIDModel, table=True):
     current_count: int = Field(default=0, title="最高稀有度计数")
     sub_count: int = Field(default=0, title="次级保底计数")
     guaranteed_up: bool = Field(default=False, title="大保底")
+    fate_target: int = Field(default=0, title="命运池本轮保底目标")
     total_count: int = Field(default=0, title="总抽数")
     up_count: int = Field(default=0, title="UP 出货次数")
     since_up: int = Field(default=0, title="距上次 UP 抽数")
@@ -88,6 +89,7 @@ class PGRGachaPity(BaseIDModel, table=True):
                 current_count=0,
                 sub_count=0,
                 guaranteed_up=False,
+                fate_target=0,
                 total_count=0,
                 up_count=0,
                 since_up=0,
@@ -109,11 +111,13 @@ class PGRGachaPity(BaseIDModel, table=True):
         total_count: int,
         up_count: int,
         since_up: int,
+        fate_target: int = 0,
     ) -> None:
         values = {
             "current_count": current_count,
             "sub_count": sub_count,
             "guaranteed_up": guaranteed_up,
+            "fate_target": fate_target,
             "total_count": total_count,
             "up_count": up_count,
             "since_up": since_up,
@@ -151,6 +155,7 @@ class PGRGachaPity(BaseIDModel, table=True):
                 current_count=current_count,
                 sub_count=sub_count,
                 guaranteed_up=guaranteed_up,
+                fate_target=fate_target,
                 total_count=total_count,
                 up_count=up_count,
                 since_up=since_up,

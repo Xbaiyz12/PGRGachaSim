@@ -1,4 +1,13 @@
-"""战双模拟抽卡 - 核心抽卡逻辑（参照 BWIKI 新抽卡模拟器）"""
+"""战双模拟抽卡 - 核心抽卡逻辑
+
+规则对齐官方研发说明：
+- 主题活动角色 / 命运主题活动角色：S 级占 100% 为所选 UP（主题 0.5% 概率、60 抽保底；
+  命运 1.5% 概率、每轮在 80~100 抽之间随机一个保底值，出 S 后重新随机）。
+- 狙击武器研发：6 星 5%、30 抽保底、占 6 星出率 80%、歪了触发校准系统（下个 6 星必为 UP）。
+- 辅助机狙击：S 级 5.82%、20 抽保底、占 S 级出率 80%，无校准系统
+  （版本新辅助机上线期间为 100%）。
+- 每 10 抽必出次级稀有度（A 级角色 / 5 星武器 / A 级辅助机）。
+"""
 
 import random
 from typing import TypedDict
@@ -36,6 +45,8 @@ class PityData(TypedDict):
     total_count: int
     up_count: int
     since_up: int
+    # 命运池本轮保底目标（80~100 随机），0 表示本轮尚未抽取目标
+    fate_target: int
 
 
 class PoolData(TypedDict, total=False):
@@ -49,6 +60,8 @@ class PoolData(TypedDict, total=False):
     up_w6: list[str]
     up_rate_s: float
     up_rate_w6: float
+    # 是否启用校准系统（歪了之后下个最高稀有度必为 UP）
+    calibration: bool
 
 
 class VersionData(TypedDict, total=False):
@@ -77,6 +90,7 @@ def empty_pity() -> PityData:
         total_count=0,
         up_count=0,
         since_up=0,
+        fate_target=0,
     )
 
 
@@ -163,13 +177,31 @@ class GachaService:
         fallback_items: list[GachaItem],
         up_rate: float,
         guaranteed_up: bool,
+        calibration: bool = True,
     ) -> tuple[GachaItem | None, bool, bool]:
-        """按概率抽取UP或常驻物品，返回 (item, is_up, next_guaranteed_up)"""
+        """按概率抽取 UP 或非 UP 物品，返回 (item, is_up, next_guaranteed_up)。
+
+        官方规则：
+        - 出最高稀有度时先判定 UP 占比（如武器 80%）；命中 UP 后清除大保底。
+        - 未命中时从「非 UP」池中随机，不再包含 UP 本体，避免歪回 UP 还记成歪。
+        - 仅当该池启用校准系统（calibration=True）时，歪了才把下个最高稀有度设为必 UP；
+          辅助机池没有校准系统，歪了就是歪了。
+        """
         if up_items and (guaranteed_up or random.random() * 100.0 < up_rate):
             return random.choice(up_items), True, False
-        chosen = random.choice(fallback_items) if fallback_items else None
-        # up_items 为空（未配置 UP）时不清除既有大保底
-        return chosen, False, guaranteed_up or bool(up_items)
+        up_names = {_item_str(item, "name") for item in up_items}
+        fallback_pool = [item for item in fallback_items if _item_str(item, "name") not in up_names]
+        if not fallback_pool:
+            fallback_pool = fallback_items
+        chosen = random.choice(fallback_pool) if fallback_pool else None
+        if not up_items:
+            # up_items 为空（未配置 UP）时不清除既有大保底
+            next_guaranteed = guaranteed_up
+        elif calibration:
+            next_guaranteed = True
+        else:
+            next_guaranteed = False
+        return chosen, False, next_guaranteed
 
     def perform_draw(
         self,
@@ -208,6 +240,7 @@ class GachaService:
         current = pity["current_count"]
         sub = pity["sub_count"]
         guaranteed_up = pity["guaranteed_up"]
+        fate_target = pity["fate_target"]
 
         a_list = characters["A"] if "A" in characters else []
         b_list = characters["B"] if "B" in characters else []
@@ -233,6 +266,8 @@ class GachaService:
         pool_type = pool["type"] if "type" in pool else ""
         is_fate = pool_type == "char_fate"
         is_standard = pool_type == "char_standard"
+        calibration = bool(pool["calibration"]) if "calibration" in pool else False
+        # 命运池的硬上限是 100（本轮目标在 80~100 间随机）；其他池为固定保底
         pity_s = pool["total"] if "total" in pool else (100 if is_fate else 60)
         pity_a = 10
         up_rate_s = pool["up_rate_s"] if "up_rate_s" in pool else 100.0
@@ -241,29 +276,31 @@ class GachaService:
         standard_names = set(data["standard_s"]) if "standard_s" in data else set()
         standard_items = [item for item in s_list if _item_str(item, "name") in standard_names] or s_list
         up_items = [item for item in s_list if _item_str(item, "name") in up_s]
+        # 无校准系统的池子不继承历史遗留的大保底状态
+        effective_guaranteed = guaranteed_up if calibration else False
 
         for _ in range(count):
+            if is_fate and fate_target <= 0:
+                # 官方命运池：每轮出 S 后在 80~100 之间随机一个保底次数
+                fate_target = random.randint(80, min(100, pity_s)) if pity_s >= 80 else pity_s
             current += 1
             sub += 1
+            hard_pity = fate_target if is_fate else pity_s
 
-            # 命运池 80~100 抽动态上调 S 级综合概率
-            if is_fate:
-                if current >= 80:
-                    ramp_rate = base_s_weight + (current - 80) * 4.95
-                    types[0] = ("S", min(100.0, ramp_rate))
-                else:
-                    types[0] = ("S", base_s_weight)
-
-            # S级硬保底检查
-            if current >= pity_s:
+            # 最高稀有度硬保底检查（优先于随机）
+            if current >= hard_pity:
                 if is_standard:
                     item = self._pick(standard_items)
                     is_up = False
                 else:
-                    item, is_up, guaranteed_up = self._pick_up(up_items, standard_items, up_rate_s, guaranteed_up)
+                    item, is_up, guaranteed_up = self._pick_up(
+                        up_items, standard_items, up_rate_s, effective_guaranteed, calibration
+                    )
+                    effective_guaranteed = guaranteed_up
                 results.append(self._make_result(item, 6, "character", is_up, current))
                 current = 0
                 sub = 0
+                fate_target = 0
                 continue
 
             prize_type = _weighted_choice(types)
@@ -274,10 +311,14 @@ class GachaService:
                     item = self._pick(standard_items)
                     is_up = False
                 else:
-                    item, is_up, guaranteed_up = self._pick_up(up_items, standard_items, up_rate_s, guaranteed_up)
+                    item, is_up, guaranteed_up = self._pick_up(
+                        up_items, standard_items, up_rate_s, effective_guaranteed, calibration
+                    )
+                    effective_guaranteed = guaranteed_up
                 results.append(self._make_result(item, 6, "character", is_up, current))
                 current = 0
                 sub = 0
+                fate_target = 0
                 continue
 
             # 未出S时检查 A 级次级保底
@@ -327,7 +368,8 @@ class GachaService:
 
         pity["current_count"] = current
         pity["sub_count"] = sub
-        pity["guaranteed_up"] = guaranteed_up
+        pity["guaranteed_up"] = effective_guaranteed
+        pity["fate_target"] = fate_target
         return results
 
     def _draw_support(
@@ -358,10 +400,12 @@ class GachaService:
         pity_a = 10
         # UP 率从卡池配置读取，缺省时回退到 80
         up_rate_s = pool["up_rate_s"] if "up_rate_s" in pool else 80.0
+        calibration = bool(pool["calibration"]) if "calibration" in pool else False
         s_items = support["S"] if "S" in support else []
         a_items = support["A"] if "A" in support else []
         up_s = pool["up_s"] if "up_s" in pool else []
         up_s_items = [entry for entry in s_items if _item_str(entry, "name") in up_s]
+        effective_guaranteed = guaranteed_up if calibration else False
 
         for _ in range(count):
             current += 1
@@ -369,7 +413,10 @@ class GachaService:
 
             # S级保底判定
             if current >= pity_s:
-                item, is_up, guaranteed_up = self._pick_up(up_s_items, s_items, up_rate_s, guaranteed_up)
+                item, is_up, guaranteed_up = self._pick_up(
+                    up_s_items, s_items, up_rate_s, effective_guaranteed, calibration
+                )
+                effective_guaranteed = guaranteed_up
                 results.append(self._make_result(item, 6, "support", is_up, current))
                 current = 0
                 sub = 0
@@ -379,7 +426,10 @@ class GachaService:
 
             # 自然出 S 级
             if prize_type == "S":
-                item, is_up, guaranteed_up = self._pick_up(up_s_items, s_items, up_rate_s, guaranteed_up)
+                item, is_up, guaranteed_up = self._pick_up(
+                    up_s_items, s_items, up_rate_s, effective_guaranteed, calibration
+                )
+                effective_guaranteed = guaranteed_up
                 results.append(self._make_result(item, 6, "support", is_up, current))
                 current = 0
                 sub = 0
@@ -424,7 +474,7 @@ class GachaService:
 
         pity["current_count"] = current
         pity["sub_count"] = sub
-        pity["guaranteed_up"] = guaranteed_up
+        pity["guaranteed_up"] = effective_guaranteed
         return results
 
     def _draw_weapon(
@@ -453,12 +503,14 @@ class GachaService:
         pity_6 = pool["total"] if "total" in pool else 30
         pity_5 = 10
         up_rate_w6 = pool["up_rate_w6"] if "up_rate_w6" in pool else 80.0
+        calibration = bool(pool["calibration"]) if "calibration" in pool else True
         up_w6 = pool["up_w6"] if "up_w6" in pool else []
         w6_items = weapons["6"] if "6" in weapons else []
         w5_items = weapons["5"] if "5" in weapons else []
         w4_items = weapons["4"] if "4" in weapons else []
         w3_items = weapons["3"] if "3" in weapons else []
         w6_up_items = [item for item in w6_items if _item_str(item, "name") in up_w6]
+        effective_guaranteed = guaranteed_up if calibration else False
 
         for _ in range(count):
             current += 1
@@ -466,7 +518,10 @@ class GachaService:
 
             # 6星保底检查
             if current >= pity_6:
-                item, is_up, guaranteed_up = self._pick_up(w6_up_items, w6_items, up_rate_w6, guaranteed_up)
+                item, is_up, guaranteed_up = self._pick_up(
+                    w6_up_items, w6_items, up_rate_w6, effective_guaranteed, calibration
+                )
+                effective_guaranteed = guaranteed_up
                 results.append(self._make_result(item, 6, "weapon", is_up, current))
                 current = 0
                 sub = 0
@@ -476,7 +531,10 @@ class GachaService:
 
             # 自然抽中 6星
             if prize_type == "6":
-                item, is_up, guaranteed_up = self._pick_up(w6_up_items, w6_items, up_rate_w6, guaranteed_up)
+                item, is_up, guaranteed_up = self._pick_up(
+                    w6_up_items, w6_items, up_rate_w6, effective_guaranteed, calibration
+                )
+                effective_guaranteed = guaranteed_up
                 results.append(self._make_result(item, 6, "weapon", is_up, current))
                 current = 0
                 sub = 0
@@ -506,7 +564,7 @@ class GachaService:
 
         pity["current_count"] = current
         pity["sub_count"] = sub
-        pity["guaranteed_up"] = guaranteed_up
+        pity["guaranteed_up"] = effective_guaranteed
         return results
 
 
