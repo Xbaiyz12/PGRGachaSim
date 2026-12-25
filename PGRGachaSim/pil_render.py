@@ -631,6 +631,15 @@ def _pool_figure_cover(data_url: str, w: int, h: int) -> Image.Image | None:
     return ImageOps.fit(im, (w, h), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
 
 
+@lru_cache(maxsize=32)
+def _summary_figure_cover(data_url: str, w: int, h: int) -> Image.Image | None:
+    """百连汇总卡立绘：角色立绘是近方形半身像，裁成横向卡片时重心偏上保留头肩"""
+    im = _decode_data_image(data_url)
+    if im is None:
+        return None
+    return ImageOps.fit(im, (w, h), method=Image.Resampling.LANCZOS, centering=(0.5, 0.2))
+
+
 @lru_cache(maxsize=96)
 def _icon_box_sized(data_url: str, ws: int, hs: int) -> Image.Image | None:
     im = _decode_data_image(data_url)
@@ -1052,10 +1061,14 @@ def _draw_summary_sync(ctx: dict[str, object]) -> bytes | None:
         counts = _as_dict(ctx.get("counts"))
         high = _as_dict_list(ctx.get("high"))
 
+        # 汇总卡改为立绘展示：4 列网格，每卡上方 400px 立绘、下方 104px 信息区
+        card_w, fig_h, info_h, gap = 462, 400, 104, 20
+        card_h = fig_h + info_h
+        step_x, step_y = card_w + 20, card_h + gap
         high_count = len(high)
         rows = (high_count + 3) // 4 if high_count > 0 else 0
-        cards_h = (rows * 170 - 20) if rows > 0 else 110
-        footer_y = 300 + cards_h + 40
+        cards_h = (rows * step_y - gap) if rows > 0 else 110
+        footer_y = 288 + cards_h + 44
         height = footer_y + 80
         w = 2000
 
@@ -1095,42 +1108,73 @@ def _draw_summary_sync(ctx: dict[str, object]) -> bytes | None:
         for idx, item in enumerate(high):
             level = _as_int(item.get("level"), 0)
             is_up = bool(item.get("is_up")) and level >= 6
-            cx = 64 + (idx % 4) * 482
-            cy = 288 + (idx // 4) * 170
-            _draw_panel(
-                canvas, cx, cy, 462, 150, 12, (28, 42, 70, 217), (10, 16, 30, 242), _LINE_UP if is_up else _LINE, 1
+            cx = 64 + (idx % 4) * step_x
+            cy = 288 + (idx // 4) * step_y
+            layer = Image.new("RGBA", (card_w, card_h), (0, 0, 0, 0))
+            _draw_panel(layer, 0, 0, card_w, card_h, 12, (28, 42, 70, 217), (10, 16, 30, 242), None)
+
+            # 立绘优先；武器/辅助机等无立绘的用图标居中放大兜底
+            fig_url = _as_str(item.get("figure"))
+            fig = _summary_figure_cover(fig_url, card_w - 2, fig_h) if fig_url else None
+            if fig is not None:
+                layer.alpha_composite(fig, (1, 1))
+            else:
+                icon_url = _as_str(item.get("icon"))
+                ic = _contain_fit(icon_url, 300, 300) if icon_url else None
+                if ic is not None:
+                    layer.alpha_composite(
+                        ic, (1 + (card_w - 2 - ic.width) // 2, 1 + (fig_h - ic.height) // 2)
+                    )
+                else:
+                    layer.alpha_composite(_gear_placeholder(card_w - 2, fig_h), (1, 1))
+
+            # 卡图底部渐隐到面板底色，信息区与立绘自然衔接
+            fade_h = 96
+            layer.alpha_composite(
+                _vertical_stops_gradient(
+                    card_w - 2, fade_h, ((0.0, 10, 16, 30, 0), (1.0, 10, 16, 30, 235))
+                ),
+                (1, 1 + fig_h - fade_h),
             )
 
-            icon_url = _as_str(item.get("icon"))
-            if icon_url:
-                ci = _cover_thumb(icon_url, 100, 100, 8)
-                if ci is not None:
-                    canvas.alpha_composite(ci, (cx + 17, cy + 26))
-
             if is_up:
-                up_w = int(math.ceil(_text_box_w("UP", 18, 800, 2.0))) + 20
-                ux = cx + 447 - up_w
-                uy = cy + 15
-                _draw_panel(canvas, ux, uy, up_w, 30, 6, (200, 52, 44, 230))
+                up_w = int(math.ceil(_text_box_w("UP", 18, 800, 2.0))) + 22
+                ux, uy = card_w - 14 - up_w, 14
+                _draw_panel(layer, ux, uy, up_w, 30, 6, (200, 52, 44, 230))
                 _paste_text(
-                    canvas, "UP", ux + 10, _baseline_from_top(uy, 18, 30.0), 18, 800, (255, 255, 255, 255), ls=2.0
+                    layer, "UP", ux + 11, _baseline_from_top(uy, 18, 30.0), 18, 800, (255, 255, 255, 255), ls=2.0
                 )
 
             _paste_text(
-                canvas,
+                layer,
                 _as_str(item.get("name")),
-                cx + 133,
-                _baseline_from_top(cy + 35, 26, 34.0),
+                20,
+                _baseline_from_top(fig_h + 14, 26, 36.0),
                 26,
                 700,
                 _TEXT,
-                max_w=310,
+                max_w=card_w - 40,
                 ellipsis=True,
             )
             meta = f"第 {_as_int(item.get('pity_count'), 0)} 抽 · {level}★"
             if bool(item.get("duplicate")):
                 meta += f" · 转碎片×{_as_int(item.get('shard_amount'), 0)}"
-            _paste_text(canvas, meta, cx + 133, _baseline_from_top(cy + 77, 20, 28.0), 20, 400, _DIM_SUMMARY)
+            _paste_text(
+                layer,
+                meta,
+                20,
+                _baseline_from_top(fig_h + 56, 20, 28.0),
+                20,
+                400,
+                _DIM_SUMMARY,
+                max_w=card_w - 40,
+                ellipsis=True,
+            )
+
+            # 整卡圆角裁切后补描边，避免立绘直角压到圆角边框
+            layer.putalpha(ImageChops.multiply(layer.getchannel("A"), _rounded_mask(card_w, card_h, 12)))
+            _draw_border_ring(layer, 0, 0, card_w, card_h, 12, _LINE_UP if is_up else _LINE, 1)
+            canvas.alpha_composite(layer, (cx, cy))
 
         footer_text = f"详细出货记录见「抽卡记录」 · {signature_code} · PGRGachaSim"
         _paste_text(
