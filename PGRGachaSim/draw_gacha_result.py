@@ -419,6 +419,39 @@ async def render_pool_select(cards: list[PoolSelectCard], prefix: str = "pgr", t
     )
 
 
+def merge_pool_select_images(images: list[bytes], gap: int = 24) -> bytes | None:
+    """把多张卡池选择图纵向拼成一张长图，失败返回 None 由调用方回退分开发送"""
+    valid = [image for image in images if image]
+    if not valid:
+        return None
+    if len(valid) == 1:
+        return valid[0]
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        opened = [Image.open(BytesIO(image)).convert("RGB") for image in valid]
+    except Exception as error:
+        logger.warning(f"[战双·模拟抽卡] 卡池选择图打开失败: {error}")
+        return None
+
+    try:
+        width = max(image.width for image in opened)
+        height = sum(image.height for image in opened) + gap * (len(opened) - 1)
+        canvas = Image.new("RGB", (width, height), (7, 11, 20))
+        top = 0
+        for image in opened:
+            canvas.paste(image, ((width - image.width) // 2, top))
+            top += image.height + gap
+        out = BytesIO()
+        canvas.save(out, format="JPEG", quality=90)
+        return out.getvalue()
+    except Exception as error:
+        logger.warning(f"[战双·模拟抽卡] 卡池选择图合并失败: {error}")
+        return None
+
+
 def format_text_result(
     results: list[GachaResult],
     pool_name: str,

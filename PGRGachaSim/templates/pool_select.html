@@ -123,7 +123,7 @@
 {% set grid_h = rows * step_y - 24 %}
     <div class="container" style="height: {{ grid_h + 250 }}px;">
         <div class="title">{{ title }}</div>
-        <div class="sub">回复 {{ prefix }}切换卡池 编号 选择 · 每格下方为编号</div>
+        <div class="sub">回复 {{ prefix }}切换卡池 编号或名称 选择（如：卡俄斯 命运）· 每格下方为编号</div>
 
         <div class="grid" style="height: {{ grid_h }}px;">
             {% for card in cards %}
@@ -136,7 +136,7 @@
                 <div class="name">{{ card.name }}</div>
                 {% for role in card.roles %}
                 <div class="role-name">{{ role.name }}</div>
-                <div class="role-no">主题{{ role.theme_no }} · 命运{{ role.fate_no }}</div>
+                <div class="role-no">{{ role.theme_label | default('主题', true) }}{{ role.theme_no }} · {{ role.fate_label | default('命运', true) }}{{ role.fate_no }}</div>
                 {% endfor %}
             </div>
             {% endfor %}

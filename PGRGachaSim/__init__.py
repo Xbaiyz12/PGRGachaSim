@@ -29,6 +29,7 @@ from .draw_gacha_result import (
     _image_to_base64,
     format_text_result,
     render_pool_select,
+    merge_pool_select_images,
     render_gacha_result,
     render_bailian_summary,
     render_gacha_results_batch,
@@ -173,6 +174,40 @@ def _lock_pool_up(pool: dict, up_name: str) -> dict:
             pool = pool.copy()
             pool["up_s"] = [names[0]]
     return pool
+
+
+def _normalize_pool_text(text: str) -> str:
+    """卡池名称匹配用的归一化：去空白与分隔符并转小写。"""
+    for char in (" ", "\u3000", "·", "-", "_", "/", "—", "－", "，", ","):
+        text = text.replace(char, "")
+    return text.lower()
+
+
+def _match_pool_options(text: str, options: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
+    """按编号以外的文本匹配卡池，返回 [(编号, option_id, label)]。
+
+    支持：
+    - 完整名称（如 "卡俄斯·卡俄斯-命运主题研发"）；
+    - 子串（如 "基准"、"联动武器"）；
+    - 「角色 + 类型」多关键词（如 "卡俄斯 命运"、"时崎狂三 命运联动"、"卡俄斯命运"）。
+    多个候选时由调用方决定提示选择还是采用常规池优先。
+    """
+    tokens = [token for token in text.replace("\u3000", " ").split() if token]
+    if not tokens:
+        return []
+    exact = [(index, option_id, label) for index, (option_id, label) in enumerate(options, 1) if text == label]
+    if exact:
+        return exact
+    norm_tokens = [_normalize_pool_text(token) for token in tokens]
+    norm_text = _normalize_pool_text(text)
+    matches: list[tuple[int, str, str]] = []
+    for index, (option_id, label) in enumerate(options, 1):
+        norm_label = _normalize_pool_text(label)
+        if norm_text and norm_text in norm_label:
+            matches.append((index, option_id, label))
+        elif all(token in norm_label for token in norm_tokens):
+            matches.append((index, option_id, label))
+    return matches
 
 
 def _apply_version_up(pool: dict, pool_type: str, version_data: dict) -> dict:
@@ -372,16 +407,17 @@ async def _ask_up_pool_choice(bot: Bot, ev: Event) -> str | None:
         index = int(text)
         if 1 <= index <= len(options):
             return options[index - 1][0]
-    # 精确匹配优先，其次子串匹配
-    for pool_id, label in options:
-        if text == label:
-            return pool_id
-    candidates = [label for _, label in options if text and text in label]
-    if len(candidates) == 1:
-        return next(pool_id for pool_id, label in options if label == candidates[0])
-    if candidates:
+    # 精确名称优先，其次子串 / 多关键词匹配（如 卡俄斯 命运）
+    matches = _match_pool_options(text, options)
+    if len(matches) > 1 and "命" not in text:
+        normal = [match for match in matches if "命运" not in match[2]]
+        if len(normal) == 1:
+            matches = normal
+    if len(matches) == 1:
+        return matches[0][1]
+    if matches:
         # 交互已结束不会再等二次输入，所以提示必须给出可直接复述的完整名称
-        tips = "\n".join(f"· {label}" for label in candidates)
+        tips = "\n".join(f"· {label}" for _, _, label in matches)
         await bot.send(f"'{text}' 可能指多个卡池，请回复完整卡池名称重试：\n{tips}", at_sender)
         return ""
     reply = f"未识别选择 '{text}'，已取消本次抽卡~" if text else "未收到有效选择，已取消本次抽卡~"
@@ -783,29 +819,83 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
         if isinstance(roles_list, list):
             roles_list.append({"name": role, "theme_no": theme_no, "fate_no": fate_no})
 
+    # 联动角色卡：每名联动角色一张卡，卡内列出「联动狙击 / 命运联动狙击」编号
+    s_figures: dict[str, str] = {}
+    s_items = data["characters"]["S"] if "S" in data["characters"] else []
+    for s_item in s_items:
+        s_name = s_item["name"] if "name" in s_item else ""
+        if s_name and s_name not in s_figures:
+            s_figures[s_name] = s_item["figure"] if "figure" in s_item else ""
+
+    collab_names: list[str] = []
+    for option_id, _ in options:
+        if option_id.startswith(_COLLAB_CHAR_POOL_TYPES) and ":" in option_id:
+            collab_name = option_id.split(":", 1)[1]
+            if collab_name not in collab_names:
+                collab_names.append(collab_name)
+
+    collab_cards: list[dict[str, object]] = []
+    for collab_name in collab_names:
+        collab_no = 0
+        collab_fate_no = 0
+        for index, (option_id, _) in enumerate(options, 1):
+            if option_id == f"char_collab:{collab_name}":
+                collab_no = index
+            elif option_id == f"char_collab_fate:{collab_name}":
+                collab_fate_no = index
+        if not collab_no and not collab_fate_no:
+            continue
+        collab_cards.append(
+            {
+                "name": collab_name,
+                "figure": s_figures.get(collab_name, ""),
+                "roles": [
+                    {
+                        "name": "出 S 100% 为所选角色",
+                        "theme_no": collab_no or "-",
+                        "fate_no": collab_fate_no or "-",
+                        "theme_label": "联动狙击",
+                        "fate_label": "命运联动",
+                    }
+                ],
+            }
+        )
+
     current = await data_manager.get_selected_pool(ev.user_id, ev.bot_id, "gacha") or "char_theme"
     text = ev.text.strip() if ev.text else ""
     if not text:
-        image = await render_pool_select(version_cards, prefix, "版本卡池") if version_cards else None
-        if image is not None:
-            await bot.send(MessageSegment.image(image))
+        image_version = await render_pool_select(version_cards, prefix, "版本卡池") if version_cards else None
+        image_collab = await render_pool_select(collab_cards, prefix, "联动卡池") if collab_cards else None
+        images = [img for img in (image_version, image_collab) if img is not None]
+        if images:
+            merged = merge_pool_select_images(images)
+            if merged is not None:
+                await bot.send(MessageSegment.image(merged))
+            else:
+                for img in images:
+                    await bot.send(MessageSegment.image(img))
+            # 联动池编号已画在联动卡池图上，文字只列非角色池，避免刷屏
             specials = [
                 (index, label)
                 for index, (option_id, label) in enumerate(options, 1)
-                if not option_id.startswith(("char_theme:", "char_fate:"))
+                if not option_id.startswith(_CHAR_UP_PREFIXES)
             ]
             lines = ["其他卡池："]
             for index, label in specials:
                 mark = "（当前）" if options[index - 1][0] == current else ""
                 lines.append(f"{index}. {label}{mark}")
-            lines.append(f"\n回复 {prefix}切换卡池 编号 选择，之后 {prefix}抽卡 使用选中卡池")
+            collab_hint = "联动池编号见联动卡池图；" if image_collab is not None else ""
+            lines.append(
+                f"\n{collab_hint}回复 {prefix}切换卡池 编号或名称 选择（如：{prefix}切换卡池 卡俄斯 命运），"
+                f"之后 {prefix}抽卡 使用选中卡池"
+            )
             await bot.send("\n".join(lines), at_sender)
             return
         lines = [f"当前可选卡池（共 {len(options)} 个）："]
         for index, (option_id, label) in enumerate(options, 1):
             mark = "（当前）" if option_id == current else ""
             lines.append(f"{index}. {label}{mark}")
-        lines.append(f"\n回复 {prefix}切换卡池 编号 选择，之后 {prefix}抽卡 使用选中卡池")
+        lines.append(f"\n回复 {prefix}切换卡池 编号或名称 选择，之后 {prefix}抽卡 使用选中卡池")
         await bot.send("\n".join(lines), at_sender)
         return
 
@@ -814,22 +904,20 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
         index = int(text)
         if 1 <= index <= len(options):
             selected_id = options[index - 1][0]
-    else:
-        # 精确匹配优先，避免子串误命中（如 "主题" 命中首个含"主题"的项）
-        for option_id, label in options:
-            if text == label:
-                selected_id = option_id
-                break
-        if not selected_id:
-            # 多个候选时不猜，列出候选让用户用编号重选，避免误命中别的池
-            candidates = [(index, label) for index, (_, label) in enumerate(options, 1) if text and text in label]
-            if len(candidates) > 1:
-                lines = [f"'{text}' 匹配到多个卡池，请用编号选择："]
-                lines.extend(f"{index}. {label}" for index, label in candidates)
-                await bot.send("\n".join(lines), at_sender)
-                return
-            if candidates:
-                selected_id = options[candidates[0][0] - 1][0]
+    if not selected_id:
+        matches = _match_pool_options(text, options)
+        if len(matches) > 1 and "命" not in text:
+            # 没说「命运」时默认常规池（如：卡俄斯 → 主题研发）
+            normal = [match for match in matches if "命运" not in match[2]]
+            if len(normal) == 1:
+                matches = normal
+        if len(matches) > 1:
+            lines = [f"'{text}' 匹配到多个卡池，请用编号或更完整的名称选择："]
+            lines.extend(f"{index}. {label}" for index, _, label in matches)
+            await bot.send("\n".join(lines), at_sender)
+            return
+        if matches:
+            selected_id = matches[0][1]
 
     if not selected_id:
         await bot.send(f"未找到匹配 '{text}' 的卡池，请检查后重试~", at_sender)
@@ -865,8 +953,8 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
     当用户想更换模拟抽卡使用的卡池、查看当前可选卡池列表时调用。
 
     Args:
-        text: 卡池编号或卡池名称；留空则展示全部可选卡池列表。
-              例如 "1"、"3"、"基准研发"、"破渊-主题研发"
+        text: 卡池编号、卡池名称或「角色 + 类型」关键词；留空则展示版本卡池图、联动卡池图和可选列表。
+              例如 "2"、"3"、"基准研发"、"卡俄斯 命运"、"时崎狂三 联动"、"破渊-主题研发"
     """,
     covers=["切换卡池", "换卡池", "卡池列表", "选卡池"],
     aliases=["战双·切换抽卡卡池"],
