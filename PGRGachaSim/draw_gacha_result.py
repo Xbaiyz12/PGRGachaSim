@@ -397,7 +397,7 @@ async def render_pool_select(
     side_cards: list[PoolSelectCard] | None = None,
     side_title: str = "联动卡池",
 ) -> bytes | None:
-    """渲染卡池选择图：版本卡与联动卡统一 2 列网格排布，联动卡用金色描边区分"""
+    """渲染卡池选择图：左侧版本卡 2 列排布，最右侧一列纵向排列联动卡（金色描边）"""
 
     def _normalize(items: list[PoolSelectCard], collab: bool) -> list[dict[str, object]]:
         normalized: list[dict[str, object]] = []
@@ -415,28 +415,37 @@ async def render_pool_select(
             )
         return normalized
 
-    merged = _normalize(cards, False) + _normalize(side_cards or [], True)
+    rendered = _normalize(cards, False)
+    rendered_side = _normalize(side_cards or [], True)
+    # 没有版本卡时退化为普通网格，不单独留联动列
+    if not rendered and rendered_side:
+        rendered, rendered_side = rendered_side, []
 
-    # 尺寸与模板中的 CSS 对应：内宽 1872 排 2 列，卡宽 608、列距 24，卡图高 290
-    # 文字区（名称 54 + 每行角色 62）随最大角色行数增长
+    # 尺寸与模板中的 CSS 对应：内宽 1872 排 3 列（版本 2 列 + 联动 1 列），
+    # 卡宽 608、列距 24，卡图高 290；文字区（名称 54 + 每行角色 62）随最大角色行数增长
     card_w, gap, cols = 608, 24, 2
-    max_roles = max([len(card["roles"]) for card in merged] or [1]) or 1
+    max_roles = max([len(card["roles"]) for card in [*rendered, *rendered_side]] or [1]) or 1
     card_h = 344 + max_roles * 62
     step_y = card_h + gap
-    rows = (len(merged) + cols - 1) // cols
+    rows_main = (len(rendered) + cols - 1) // cols if rendered else 0
+    rows = max(rows_main, len(rendered_side), 1)
     grid_h = rows * step_y - gap
     context = {
-        "cards": merged,
+        "cards": rendered,
+        "side_cards": rendered_side,
         "prefix": prefix,
         "title": title,
         "side_title": side_title,
-        "has_collab": any(bool(card["is_collab"]) for card in merged),
+        "has_collab": bool(rendered_side),
         "card_w": card_w,
         "col_step": card_w + gap,
         "cols": cols,
+        "side_left": cols * (card_w + gap),
+        "side_width": card_w,
         "card_h": card_h,
         "step_y": step_y,
         "grid_h": grid_h,
+        "divider_h": grid_h + 72,
         "total_h": 150 + grid_h + 66,
     }
 

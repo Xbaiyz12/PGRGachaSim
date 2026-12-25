@@ -939,7 +939,7 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
             for index, label in specials:
                 mark = "（当前）" if options[index - 1][0] == current else ""
                 lines.append(f"{index}. {label}{mark}")
-            collab_hint = "金色描边为联动卡池（图中末尾）；" if collab_cards else ""
+            collab_hint = "最右列为联动卡池（金色描边）；" if collab_cards else ""
             lines.append(
                 f"\n{collab_hint}回复 {prefix}切换卡池 编号或名称 选择"
                 f"（如：{prefix}切换卡池 卡俄斯 命运、{prefix}切换卡池 卡俄斯 武器、{prefix}切换卡池 卡俄斯 辅助机），"
