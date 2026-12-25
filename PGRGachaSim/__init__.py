@@ -331,6 +331,9 @@ async def _do_draw(bot: Bot, ev: Event, pool_id: str, count: int, version_name: 
         if not await _check_daily_limit(bot, ev, pool_type, count):
             return
 
+        # 已拥有名单取抽卡写库前的快照，避免本次刚写入记录的角色被误判为重复
+        owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
+
         async def _draw_once() -> list[GachaResult]:
             pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
             drawn = gacha_service.perform_draw(pool, pool_manager.get_data(), pity, count)
@@ -348,7 +351,6 @@ async def _do_draw(bot: Bot, ev: Event, pool_id: str, count: int, version_name: 
             await bot.send("数据库繁忙，本次抽卡未生效，请稍后重试", bool(ev.group_id))
             return
         # 事务内变量在闭包里，出事务后再取一次，避免依赖作用域副作用
-        owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
         pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
 
         signature_code = await data_manager.get_signature(uid, ev.bot_id)
@@ -373,12 +375,13 @@ async def _do_draw(bot: Bot, ev: Event, pool_id: str, count: int, version_name: 
         up_count=pity["up_count"],
         since_up=pity["since_up"],
     )
+    at_sender = bool(ev.group_id)
     if image is not None:
-        await bot.send(MessageSegment.image(image))
+        await bot.send(MessageSegment.image(image), at_sender=at_sender)
     elif GachaSimConfig.get_config("PGRGachaTextFallback").data:
-        await bot.send(format_text_result(results, pool_name, signature_code), bool(ev.group_id))
+        await bot.send((" " if at_sender else "") + format_text_result(results, pool_name, signature_code), at_sender)
     else:
-        await bot.send("图片渲染失败", bool(ev.group_id))
+        await bot.send("图片渲染失败", at_sender)
 
 
 async def _ask_up_pool_choice(bot: Bot, ev: Event) -> str | None:
@@ -693,6 +696,9 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
         # 次数校验通过后再发提示，避免超限时先收到「开始」再收到拒绝
         await bot.send(f"🎰 开始 {pool_name} 百连（10 次十连，共 100 抽），请稍候...", at_sender)
 
+        # 已拥有名单取抽卡写库前的快照，百连各图共用这份历史拥有集合
+        owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
+
         async def _bailian_once() -> list[GachaResult]:
             draw_pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
             batched: list[list[GachaResult]] = []
@@ -720,8 +726,7 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
                 signature_code = ""
         daily_count = await data_manager.get_daily_count(uid, ev.bot_id, pool_type)
 
-    # owned_names 与 pity 用渲染前的快照，百连各图重复判定共享同一份历史拥有集合
-    owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
+    # pity 取抽卡后状态；owned_names 已在抽卡前取好快照
     pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
     _ai_return_draw_results(flat_results, f"{pool_name} 百连")
 
@@ -751,6 +756,8 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
         # 缺一张就不发合并转发：凑不齐的转发会变成单条图，语义上误导用户
         if batches and len(images) == len(batches) and all(image is not None for image in images):
             nodes = [MessageSegment.image(image) for image in images if image is not None]
+            if at_sender:
+                await bot.send(" 百连结果已完成", at_sender=True)
             await bot.send(MessageSegment.node(nodes))
             return
         logger.warning("[战双·模拟抽卡] 百连合并转发有图缺失，回退汇总图")
@@ -777,10 +784,10 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
                 lines.append(f"{rarity_text} {result['name']}{up_tag} · 第{result['pity_count']}抽")
         else:
             lines.append("本次百连未出现 5★ 及以上")
-        await bot.send("\n".join(lines), at_sender)
+        await bot.send((" " if at_sender else "") + "\n".join(lines), at_sender)
         return
 
-    await bot.send(MessageSegment.image(image))
+    await bot.send(MessageSegment.image(image), at_sender=at_sender)
 
 
 @sv_gacha.on_fullmatch(("抽卡百连", "战双抽卡百连"), block=True)
@@ -928,7 +935,7 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
         if version_cards or collab_cards:
             image = await render_pool_select(version_cards, prefix, "版本卡池", collab_cards, "联动卡池")
         if image is not None:
-            await bot.send(MessageSegment.image(image))
+            await bot.send(MessageSegment.image(image), at_sender=at_sender)
             # 联动池编号已画在卡池图里，文字只列非角色池，避免刷屏
             specials = [
                 (index, label)
@@ -945,14 +952,14 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
                 f"（如：{prefix}切换卡池 卡俄斯 命运、{prefix}切换卡池 卡俄斯 武器、{prefix}切换卡池 卡俄斯 辅助机），"
                 f"之后 {prefix}抽卡 使用选中卡池"
             )
-            await bot.send("\n".join(lines), at_sender)
+            await bot.send((" " if at_sender else "") + "\n".join(lines), at_sender)
             return
         lines = [f"当前可选卡池（共 {len(options)} 个）："]
         for index, (option_id, label) in enumerate(options, 1):
             mark = "（当前）" if option_id == current else ""
             lines.append(f"{index}. {label}{mark}")
         lines.append(f"\n回复 {prefix}切换卡池 编号或名称 选择，之后 {prefix}抽卡 使用选中卡池")
-        await bot.send("\n".join(lines), at_sender)
+        await bot.send((" " if at_sender else "") + "\n".join(lines), at_sender)
         return
 
     selected_id = ""

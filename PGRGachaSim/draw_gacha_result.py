@@ -15,6 +15,7 @@ from gsuid_core.utils.html_render import render_html_to_bytes
 from .gacha_config import GachaSimConfig
 from .pool_manager import pool_manager, register_icon_reload_hook
 from .gacha_service import GachaResult
+from .pil_render import render_result_pil, render_summary_pil, render_pool_select_pil
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 # 模板在运行时不会变，关掉 auto_reload 免得每次渲染都 stat 一次 3MB 模板
@@ -45,6 +46,10 @@ _REMOTE_COOLDOWN_UNTIL = 0.0
 
 def _clear_icon_base64_cache() -> None:
     _ICON_BASE64_CACHE.clear()
+
+
+def _use_pil_render() -> bool:
+    return str(GachaSimConfig.get_config("PGRGachaRenderEngine").data).strip().lower() != "html"
 
 
 register_icon_reload_hook(_clear_icon_base64_cache)
@@ -269,7 +274,7 @@ async def render_gacha_result(
     since_up: int = 0,
 ) -> bytes | None:
     """渲染抽卡结果图片，渲染不可用时返回 None"""
-    context = {
+    context: dict[str, object] = {
         "pool_name": pool_name,
         "draw_type": draw_type,
         "items": _build_items(results, owned_names),
@@ -280,6 +285,9 @@ async def render_gacha_result(
         "since_up": since_up,
         "background": _get_bg_base64(),
     }
+
+    if _use_pil_render():
+        return await render_result_pil(context)
 
     if GachaSimConfig.get_config("PGRGachaRemoteRenderEnable").data:
         html = gacha_templates.get_template("gacha_result.html").render(**context)
@@ -299,6 +307,9 @@ async def render_gacha_results_batch(
     """
     if not batches:
         return []
+
+    if _use_pil_render():
+        return list(await asyncio.gather(*(render_result_pil(ctx) for ctx in batches)))
 
     template = gacha_templates.get_template("gacha_result.html")
     html_list = [template.render(**ctx) for ctx in batches]
@@ -372,7 +383,7 @@ async def render_bailian_summary(
             counts["4"] += 1
         else:
             counts["3"] += 1
-    context = {
+    context: dict[str, object] = {
         "pool_name": pool_name,
         "total": len(items),
         "counts": counts,
@@ -382,6 +393,9 @@ async def render_bailian_summary(
         "up_count": up_count,
         "since_up": since_up,
     }
+    if _use_pil_render():
+        return await render_summary_pil(context)
+
     template = gacha_templates.get_template("bailian_summary.html")
     if GachaSimConfig.get_config("PGRGachaRemoteRenderEnable").data:
         remote = await _render_remote(template.render(**context))
@@ -448,6 +462,9 @@ async def render_pool_select(
         "divider_h": grid_h + 72,
         "total_h": 150 + grid_h + 66,
     }
+
+    if _use_pil_render():
+        return await render_pool_select_pil(context)
 
     if GachaSimConfig.get_config("PGRGachaRemoteRenderEnable").data:
         html = gacha_templates.get_template("pool_select.html").render(**context)
