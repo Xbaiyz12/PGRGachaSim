@@ -147,35 +147,15 @@
 <body>
     <div class="container" style="height: {{ total_h }}px;">
         <div class="title" style="left: 64px; width: {{ cols * col_step - (col_step - card_w) }}px;">{{ title }}</div>
-        {% if side_cards %}
-        <div class="title side-title" style="left: {{ 64 + side_left }}px; width: {{ card_w }}px;">{{ side_title }}</div>
-        <div class="divider" style="left: {{ divider_left }}px; height: {{ divider_h }}px;"></div>
-        {% endif %}
-        <div class="sub">回复 {{ prefix }}切换卡池 编号或名称 选择（如：卡俄斯 命运）· 每格下方为编号</div>
+        <div class="sub">回复 {{ prefix }}切换卡池 编号或名称 选择（如：卡俄斯 命运）· 每格下方为编号{% if has_collab %} · 金色描边为{{ side_title }}{% endif %}</div>
 
         <div class="grid" style="height: {{ grid_h }}px;">
             {% for card in cards %}
-            <div class="card" style="left: {{ (loop.index0 % cols) * col_step }}px; top: {{ (loop.index0 // cols) * step_y }}px; height: {{ card_h }}px;">
+            <div class="card{% if card.is_collab %} side{% endif %}" style="left: {{ (loop.index0 % cols) * col_step }}px; top: {{ (loop.index0 // cols) * step_y }}px; height: {{ card_h }}px;">
                 {% if card.figure %}
                 <img class="figure" src="{{ card.figure }}" alt="{{ card.name }}" onerror="this.style.display='none'">
                 {% else %}
                 <div class="placeholder">⚙</div>
-                {% endif %}
-                <div class="name">{{ card.name }}</div>
-                {% for role in card.roles %}
-                <div class="role-name">{{ role.name }}</div>
-                <div class="role-no">{{ role.theme_label | default('主题', true) }}{{ role.theme_no }} · {{ role.fate_label | default('命运', true) }}{{ role.fate_no }}</div>
-                {% endfor %}
-            </div>
-            {% endfor %}
-            {% set side_gap = col_step - card_w %}
-            {% for card in side_cards %}
-            <div class="card side" style="left: {{ side_left }}px; top: {{ loop.index0 * (side_h + side_gap) }}px; height: {{ side_h }}px;">
-                {% set fig_h = side_figure_base - (card.roles|length - 1) * 62 %}
-                {% if card.figure %}
-                <img class="figure" style="height: {{ fig_h }}px;" src="{{ card.figure }}" alt="{{ card.name }}" onerror="this.style.display='none'">
-                {% else %}
-                <div class="placeholder" style="height: {{ fig_h }}px; line-height: {{ fig_h }}px;">⚙</div>
                 {% endif %}
                 <div class="name">{{ card.name }}</div>
                 {% for role in card.roles %}
