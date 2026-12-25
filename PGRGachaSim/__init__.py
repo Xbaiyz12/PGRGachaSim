@@ -29,7 +29,6 @@ from .draw_gacha_result import (
     _image_to_base64,
     format_text_result,
     render_pool_select,
-    merge_pool_select_images,
     render_gacha_result,
     render_bailian_summary,
     render_gacha_results_batch,
@@ -864,17 +863,12 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
     current = await data_manager.get_selected_pool(ev.user_id, ev.bot_id, "gacha") or "char_theme"
     text = ev.text.strip() if ev.text else ""
     if not text:
-        image_version = await render_pool_select(version_cards, prefix, "版本卡池") if version_cards else None
-        image_collab = await render_pool_select(collab_cards, prefix, "联动卡池") if collab_cards else None
-        images = [img for img in (image_version, image_collab) if img is not None]
-        if images:
-            merged = merge_pool_select_images(images)
-            if merged is not None:
-                await bot.send(MessageSegment.image(merged))
-            else:
-                for img in images:
-                    await bot.send(MessageSegment.image(img))
-            # 联动池编号已画在联动卡池图上，文字只列非角色池，避免刷屏
+        image = None
+        if version_cards or collab_cards:
+            image = await render_pool_select(version_cards, prefix, "版本卡池", collab_cards, "联动卡池")
+        if image is not None:
+            await bot.send(MessageSegment.image(image))
+            # 联动池编号已画在右侧联动卡池列里，文字只列非角色池，避免刷屏
             specials = [
                 (index, label)
                 for index, (option_id, label) in enumerate(options, 1)
@@ -884,7 +878,7 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
             for index, label in specials:
                 mark = "（当前）" if options[index - 1][0] == current else ""
                 lines.append(f"{index}. {label}{mark}")
-            collab_hint = "联动池编号见联动卡池图；" if image_collab is not None else ""
+            collab_hint = "联动池在最右列（联动卡池）；" if collab_cards else ""
             lines.append(
                 f"\n{collab_hint}回复 {prefix}切换卡池 编号或名称 选择（如：{prefix}切换卡池 卡俄斯 命运），"
                 f"之后 {prefix}抽卡 使用选中卡池"

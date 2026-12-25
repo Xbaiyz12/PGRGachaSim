@@ -390,21 +390,58 @@ async def render_bailian_summary(
     return await _render_html_local(template, context)
 
 
-async def render_pool_select(cards: list[PoolSelectCard], prefix: str = "pgr", title: str = "切换卡池") -> bytes | None:
-    """渲染卡池选择图：每版本一张卡，卡内逐行列出各 UP 角色及其主题/命运编号"""
-    rendered: list[dict[str, object]] = []
-    for card in cards:
-        figure = card["figure"] if "figure" in card else ""
-        name = card["name"] if "name" in card else ""
-        roles = card["roles"] if "roles" in card else []
-        rendered.append(
-            {
-                "name": name,
-                "figure": _icon_data_url(figure) if figure else "",
-                "roles": roles,
-            }
-        )
-    context = {"cards": rendered, "prefix": prefix, "title": title}
+async def render_pool_select(
+    cards: list[PoolSelectCard],
+    prefix: str = "pgr",
+    title: str = "切换卡池",
+    side_cards: list[PoolSelectCard] | None = None,
+    side_title: str = "联动卡池",
+) -> bytes | None:
+    """渲染卡池选择图：左侧 4 列版本卡，最右侧一列纵向排列联动角色卡"""
+
+    def _normalize(items: list[PoolSelectCard]) -> list[dict[str, object]]:
+        normalized: list[dict[str, object]] = []
+        for card in items:
+            figure = card["figure"] if "figure" in card else ""
+            name = card["name"] if "name" in card else ""
+            roles = card["roles"] if "roles" in card else []
+            normalized.append(
+                {
+                    "name": name,
+                    "figure": _icon_data_url(figure) if figure else "",
+                    "roles": roles,
+                }
+            )
+        return normalized
+
+    rendered = _normalize(cards)
+    rendered_side = _normalize(side_cards or [])
+    if not rendered and rendered_side:
+        rendered, rendered_side = rendered_side, []
+
+    # 尺寸与模板中的 CSS 对应：卡宽 360，列距 18，图高 236，文字区高度随最大角色行数增长
+    card_w, gap, cols = 360, 18, 4
+    max_roles = max([len(card["roles"]) for card in [*rendered, *rendered_side]] or [1]) or 1
+    card_h = 282 + max_roles * 54
+    step_y = card_h + gap
+    rows_main = (len(rendered) + cols - 1) // cols if rendered else 0
+    rows = max(rows_main, len(rendered_side), 1)
+    grid_h = rows * step_y - gap
+    context = {
+        "cards": rendered,
+        "side_cards": rendered_side,
+        "side_title": side_title,
+        "prefix": prefix,
+        "title": title,
+        "card_w": card_w,
+        "col_step": card_w + gap,
+        "side_left": cols * (card_w + gap),
+        "card_h": card_h,
+        "step_y": step_y,
+        "grid_h": grid_h,
+        "total_h": 140 + grid_h + 60,
+        "divider_h": grid_h + 68,
+    }
 
     if GachaSimConfig.get_config("PGRGachaRemoteRenderEnable").data:
         html = gacha_templates.get_template("pool_select.html").render(**context)
