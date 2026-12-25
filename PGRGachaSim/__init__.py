@@ -861,12 +861,24 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
             roles_list.append({"name": role, "theme_no": theme_no, "fate_no": fate_no})
 
     # 联动角色卡：每名联动角色一张卡，卡内列出「联动狙击 / 命运联动狙击」编号
+    # 卡片配图优先用官方联动宣传图（promo），其次版本主视觉（version icon），最后才回退立绘
     s_figures: dict[str, str] = {}
+    promo_figures: dict[str, str] = {}
     s_items = data["characters"]["S"] if "S" in data["characters"] else []
     for s_item in s_items:
         s_name = s_item["name"] if "name" in s_item else ""
-        if s_name and s_name not in s_figures:
+        if not s_name:
+            continue
+        if s_name not in s_figures:
             s_figures[s_name] = s_item["figure"] if "figure" in s_item else ""
+        if s_name not in promo_figures:
+            promo_figures[s_name] = s_item["promo"] if "promo" in s_item else ""
+    version_promos: dict[str, str] = {}
+    for version in data["versions"] if "versions" in data else []:
+        v_role = version["role"] if "role" in version else ""
+        v_icon = version["icon"] if "icon" in version else ""
+        if v_role and v_icon and v_role not in version_promos:
+            version_promos[v_role] = v_icon
 
     collab_names: list[str] = []
     for option_id, _ in options:
@@ -889,7 +901,11 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
         collab_cards.append(
             {
                 "name": collab_name,
-                "figure": s_figures.get(collab_name, ""),
+                "figure": (
+                    promo_figures.get(collab_name, "")
+                    or version_promos.get(collab_name, "")
+                    or s_figures.get(collab_name, "")
+                ),
                 "roles": [
                     {
                         "name": "出 S 100% 为所选角色",
