@@ -25,6 +25,8 @@ _ICON_SUBDIRS = ("角色", "角色碎片", "武器", "辅助机", "材料")
 _ICON_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 # 卡池数据加载失败后的重试间隔（秒）
 _LOAD_RETRY_S = 30.0
+# 权重合计允许的浮点误差（各池权重按总和归一化，配置应合计 100）
+_WEIGHT_SUM_TOLERANCE = 0.01
 
 # 渲染层把「换图后要清的 base64 缓存」挂进来，避免本模块反向依赖绘图模块
 _icon_reload_hooks: list[Callable[[], None]] = []
@@ -208,6 +210,14 @@ class PoolManager:
                     pool = _parse_pool(str(pool_id), pool_raw)
                     if pool is not None:
                         pools[str(pool_id)] = pool
+        for pool_id, pool in pools.items():
+            weight_sum = sum(pool["weights"].values()) if "weights" in pool else 0.0
+            # 权重按总和归一化，但配置手写难免漏项：偏离 100 只告警不改数据，提示去修配置
+            if abs(weight_sum - 100.0) > _WEIGHT_SUM_TOLERANCE:
+                logger.warning(
+                    f"[战双·模拟抽卡] 卡池 {pool_id} 权重合计为 {weight_sum:.4f}（应为 100），"
+                    "概率可能偏离官方公示，请检查 gacha_data.json"
+                )
         self._data = _parse_data(raw)
         self._pools = pools
         self._loaded = True

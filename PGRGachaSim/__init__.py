@@ -150,6 +150,31 @@ def _up_versions(versions: list[VersionData]) -> list[VersionData]:
     return [entry for entry in versions if not entry.get("rerun")]
 
 
+# 角色池里通过「池类型:角色名」指定单个 UP 的前缀（主题/命运/联动狙击/命运联动狙击）
+_CHAR_UP_PREFIXES = ("char_theme:", "char_fate:", "char_collab:", "char_collab_fate:")
+# 联动角色池：官方为在当期联动角色中任选其一 UP、出 S 100% 为所选角色，不能多人均分
+_COLLAB_CHAR_POOL_TYPES = ("char_collab", "char_collab_fate")
+
+
+def _lock_pool_up(pool: dict, up_name: str) -> dict:
+    """把角色池的 UP 锁定为单个角色，返回新 dict。
+
+    - 显式指定（池类型:角色名）时直接用该角色；
+    - 联动角色池未指定时回退 up_s 名单首位（名单首位约定为当期联动 UP），
+      避免历史选择的裸池把多个联动角色塞进 UP 池均分概率。
+    """
+    pool_type = pool["type"] if "type" in pool else ""
+    if up_name:
+        pool = pool.copy()
+        pool["up_s"] = [up_name]
+    elif pool_type in _COLLAB_CHAR_POOL_TYPES:
+        names = pool["up_s"] if "up_s" in pool else []
+        if names:
+            pool = pool.copy()
+            pool["up_s"] = [names[0]]
+    return pool
+
+
 def _apply_version_up(pool: dict, pool_type: str, version_data: dict) -> dict:
     """把版本数据里的联动 UP 覆盖到 pool 上，返回新 dict。
     同一大版本（如 V4.8）可能有多个角色，它们共享同一批武器/辅助机 UP，
@@ -201,9 +226,7 @@ async def _do_draw(bot: Bot, ev: Event, pool_id: str, count: int, version_name: 
     if pool is None:
         await bot.send("当前没有可用的卡池，请检查 gacha_data.json", bool(ev.group_id))
         return
-    if up_name:
-        pool = pool.copy()
-        pool["up_s"] = [up_name]
+    pool = _lock_pool_up(pool, up_name)
 
     # 联动当前版本的武器/辅助机/UP A 级：version_name 为空时回退最新版本
     pool_type = pool["type"] if "type" in pool else ""
@@ -563,9 +586,7 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
     if pool is None:
         await bot.send("当前没有可用的卡池，请检查 gacha_data.json", bool(ev.group_id))
         return
-    if up_name:
-        pool = pool.copy()
-        pool["up_s"] = [up_name]
+    pool = _lock_pool_up(pool, up_name)
 
     pool_type = pool["type"] if "type" in pool else ""
     all_data = pool_manager.get_data()
@@ -716,12 +737,24 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
         options.append((f"char_theme:{name}", f"{name}-主题研发"))
         options.append((f"char_fate:{name}", f"{name}-命运主题研发"))
 
+    # 联动角色池：官方为「在当期联动角色中任选其一 UP，出 S 100% 为所选角色」，
+    # 所以按角色展开成单选选项，不提供裸池（多个 UP 会被均分概率）
+    for collab_id, collab_title in (
+        ("char_collab", "联动狙击"),
+        ("char_collab_fate", "命运联动狙击"),
+    ):
+        collab_pool = pool_manager.get_pool(collab_id)
+        if collab_pool is None:
+            continue
+        collab_names = collab_pool["up_s"] if "up_s" in collab_pool else []
+        for collab_name in collab_names:
+            options.append((f"{collab_id}:{collab_name}", f"{collab_name}-{collab_title}"))
+
     for option_id, label in (
         ("char_standard", "基准研发"),
         ("weapon", "武器研发"),
         ("weapon_collab", "联动武器狙击"),
         ("support_unit", "辅助机研发"),
-        ("char_collab", "联动成员狙击"),
     ):
         options.append((option_id, label))
 
@@ -806,7 +839,7 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
 
     old_version = await data_manager.get_selected_version(ev.user_id, ev.bot_id)
     version_name = ""
-    if selected_id.startswith(("char_theme:", "char_fate:")):
+    if selected_id.startswith(_CHAR_UP_PREFIXES):
         role = selected_id.split(":", 1)[1]
         for version in versions:
             if "role" in version and version["role"] == role:
@@ -925,8 +958,9 @@ async def draw_record(bot: Bot, ev: Event) -> None:
         await bot.send("暂无抽卡记录，快去抽卡吧~\n使用「模拟抽卡帮助」查看命令！", at_sender)
         return
 
-    lines = [f"共 {len(records)} 条高稀有度记录："]
-    for record in records[:20]:
+    shown = records[:20]
+    lines = [f"共 {len(records)} 条高稀有度记录（仅显示最近 {len(shown)} 条）："]
+    for record in shown:
         up_tag = " [UP]" if record["is_up"] and str(record["rarity"]) == "6" else ""
         rarity_str = str(record["rarity"])
         rarity_text = _format_rarity(rarity_str)
@@ -1008,23 +1042,28 @@ async def query_pity(bot: Bot, ev: Event) -> None:
         await bot.send("你还没有任何抽卡保底记录，快去抽卡试试吧！", at_sender)
         return
 
-    pool_name_map = {
-        "char_theme": "主题活动研发",
-        "char_fate": "命运主题研发",
-        "char_standard": "基准角色研发",
-        "weapon": "狙击武器研发",
-        "support_unit": "辅助机研发",
-        "char_collab": "联动成员狙击",
-        "weapon_collab": "联动武器狙击",
-    }
     lines = ["【指挥官·研发保底进度】"]
     for p in pities:
-        name = pool_name_map.get(p.pool_type, p.pool_type)
+        # 优先用卡池配置里的显示名，配置缺失时退回内置表，避免新增卡池忘改映射
+        pity_pool = pool_manager.get_pool(p.pool_type)
+        if pity_pool is not None and "name" in pity_pool:
+            name = pity_pool["name"]
+        else:
+            name = {
+                "char_theme": "主题研发",
+                "char_fate": "命运主题研发",
+                "char_standard": "基准研发",
+                "weapon": "狙击武器研发",
+                "support_unit": "辅助机研发",
+                "char_collab": "联动成员狙击",
+                "char_collab_fate": "命运联动狙击",
+                "weapon_collab": "联动武器狙击",
+            }.get(p.pool_type, p.pool_type)
         status_line = (
             f"• {name}：当前已垫 {p.current_count} 抽"
-            f"（总抽数 {p.total_count} ｜ 6★UP ×{p.up_count} ｜ 距上次 UP {p.since_up} 抽）"
+            f"（总抽数 {p.total_count} ｜ S/6★UP ×{p.up_count} ｜ 距上次 UP {p.since_up} 抽）"
         )
-        if p.pool_type == "char_fate":
+        if p.pool_type.endswith("_fate"):
             target_text = f"第 {p.fate_target} 抽" if 80 <= p.fate_target <= 100 else "80~100 抽随机"
             status_line += f" [本轮保底：{target_text}]"
         if p.guaranteed_up:
@@ -1034,7 +1073,20 @@ async def query_pity(bot: Bot, ev: Event) -> None:
     await bot.send("\n".join(lines), at_sender)
 
 
-@sv_gacha.on_fullmatch(("重置保底", "战双重置保底"), block=True)
+@sv_gacha.on_command(
+    ("重置保底", "战双重置保底"),
+    block=True,
+    to_ai="""重置战双模拟抽卡的全部保底记录
+
+    当用户明确要求清空/重置自己的模拟抽卡垫抽、保底与大保底状态时调用。
+    为防止误触，必须在用户确认后把 text 填为 "确认"，否则只会返回确认提示。
+
+    Args:
+        text: 确认词 "确认"；留空则返回确认提示，不执行重置
+    """,
+    covers=["重置保底", "清空保底", "清除保底"],
+    aliases=["战双·重置抽卡保底"],
+)
 async def reset_user_pity(bot: Bot, ev: Event) -> None:
     if not GachaSimConfig.get_config("PGRGachaEnabled").data:
         await bot.send("模拟抽卡功能已关闭", bool(ev.group_id))
@@ -1042,6 +1094,15 @@ async def reset_user_pity(bot: Bot, ev: Event) -> None:
 
     uid = ev.user_id
     at_sender = bool(ev.group_id)
+    text = ev.text.strip() if ev.text else ""
+    if text not in ("确认", "确定", "确认重置"):
+        prefix = get_plugin_available_prefix("PGRGachaSim")
+        await bot.send(
+            "将清空你所有卡池的垫抽、UP 次数与大保底/命运池目标，且无法恢复。\n"
+            f"确认请回复「{prefix}重置保底 确认」",
+            at_sender,
+        )
+        return
     count = await data_manager.reset_pity(uid, ev.bot_id)
     await bot.send(f"已成功为你重置了 {count} 个卡池的垫抽与保底计数！", at_sender)
 

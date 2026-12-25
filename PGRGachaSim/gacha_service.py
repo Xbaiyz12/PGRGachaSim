@@ -264,7 +264,8 @@ class GachaService:
         ]
 
         pool_type = pool["type"] if "type" in pool else ""
-        is_fate = pool_type == "char_fate"
+        # char_fate / char_collab_fate 均为命运池：每轮 80~100 随机保底，S 基础 1.5%
+        is_fate = pool_type.endswith("_fate")
         is_standard = pool_type == "char_standard"
         calibration = bool(pool["calibration"]) if "calibration" in pool else False
         # 命运池的硬上限是 100（本轮目标在 80~100 间随机）；其他池为固定保底
