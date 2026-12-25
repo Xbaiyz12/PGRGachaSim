@@ -225,6 +225,9 @@ async def _do_draw(bot: Bot, ev: Event, pool_id: str, count: int, version_name: 
         if not await _check_daily_limit(bot, ev, pool_type, count):
             return
 
+        # 已拥有名单取抽卡写库前的快照，避免本次刚写入记录的角色被误判为重复
+        owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
+
         async def _draw_once() -> list[GachaResult]:
             pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
             drawn = gacha_service.perform_draw(pool, pool_manager.get_data(), pity, count)
@@ -242,7 +245,6 @@ async def _do_draw(bot: Bot, ev: Event, pool_id: str, count: int, version_name: 
             await bot.send("数据库繁忙，本次抽卡未生效，请稍后重试", bool(ev.group_id))
             return
         # 事务内变量在闭包里，出事务后再取一次，避免依赖作用域副作用
-        owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
         pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
 
         signature_code = await data_manager.get_signature(uid, ev.bot_id)
@@ -589,6 +591,9 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
         # 次数校验通过后再发提示，避免超限时先收到「开始」再收到拒绝
         await bot.send(f"🎰 开始 {pool_name} 百连（10 次十连，共 100 抽），请稍候...", at_sender)
 
+        # 已拥有名单取抽卡写库前的快照，百连各图共用这份历史拥有集合
+        owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
+
         async def _bailian_once() -> list[GachaResult]:
             draw_pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
             batched: list[list[GachaResult]] = []
@@ -616,8 +621,7 @@ async def _do_bailian(bot: Bot, ev: Event, pool_id: str, version_name: str = "")
                 signature_code = ""
         daily_count = await data_manager.get_daily_count(uid, ev.bot_id, pool_type)
 
-    # owned_names 与 pity 用渲染前的快照，百连各图重复判定共享同一份历史拥有集合
-    owned_names = await data_manager.get_owned_names(uid, ev.bot_id)
+    # pity 取抽卡后状态；owned_names 已在抽卡前取好快照
     pity = await data_manager.get_pity_data(uid, ev.bot_id, pool_type)
     _ai_return_draw_results(flat_results, f"{pool_name} 百连")
 
