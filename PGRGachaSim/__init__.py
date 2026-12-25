@@ -209,6 +209,48 @@ def _match_pool_options(text: str, options: list[tuple[str, str]]) -> list[tuple
     return matches
 
 
+# 武器/辅助机池按「角色 + 类型」绑定时用到的关键词（按优先级顺序匹配）
+_VERSION_POOL_KEYWORDS = (
+    ("联动武器", "weapon_collab"),
+    ("辅助机", "support_unit"),
+    ("武器", "weapon"),
+)
+
+
+def _match_version_pool_text(text: str, versions: list[dict]) -> tuple[str, str] | None:
+    """解析「角色 + 武器/辅助机」写法，返回 (池 id, 对应版本名)。
+
+    例如 "卡俄斯 武器" 选中武器研发并把武器 UP 绑定到卡俄斯所在版本，
+    "卡俄斯 辅助机" 同理绑定辅助机 UP。文本未同时包含角色与池关键词时返回 None，
+    交给常规名称匹配处理（如单独的 "武器研发"、"卡俄斯 命运"）。
+    """
+    norm_text = _normalize_pool_text(text)
+    pool_id = ""
+    for keyword, candidate_id in _VERSION_POOL_KEYWORDS:
+        if keyword in norm_text:
+            pool_id = candidate_id
+            break
+    if not pool_id:
+        return None
+
+    matched_role = ""
+    matched_version = ""
+    for version in versions:
+        if version.get("rerun"):
+            continue
+        role = version.get("role", "")
+        if not role:
+            continue
+        # 角色名可能带前缀（卡俄斯·卡俄斯、莱亚·祈星），任一片段命中都算
+        parts = [part for part in role.split("·") if part]
+        if any(_normalize_pool_text(part) in norm_text for part in parts) and len(role) > len(matched_role):
+            matched_role = role
+            matched_version = version.get("name", "")
+    if not matched_role:
+        return None
+    return pool_id, matched_version
+
+
 def _apply_version_up(pool: dict, pool_type: str, version_data: dict) -> dict:
     """把版本数据里的联动 UP 覆盖到 pool 上，返回新 dict。
     同一大版本（如 V4.8）可能有多个角色，它们共享同一批武器/辅助机 UP，
@@ -880,7 +922,8 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
                 lines.append(f"{index}. {label}{mark}")
             collab_hint = "联动池在最右列（联动卡池）；" if collab_cards else ""
             lines.append(
-                f"\n{collab_hint}回复 {prefix}切换卡池 编号或名称 选择（如：{prefix}切换卡池 卡俄斯 命运），"
+                f"\n{collab_hint}回复 {prefix}切换卡池 编号或名称 选择"
+                f"（如：{prefix}切换卡池 卡俄斯 命运、{prefix}切换卡池 卡俄斯 武器、{prefix}切换卡池 卡俄斯 辅助机），"
                 f"之后 {prefix}抽卡 使用选中卡池"
             )
             await bot.send("\n".join(lines), at_sender)
@@ -894,10 +937,16 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
         return
 
     selected_id = ""
+    bound_version = ""
     if text.isdigit():
         index = int(text)
         if 1 <= index <= len(options):
             selected_id = options[index - 1][0]
+    if not selected_id:
+        # 「角色 + 武器/辅助机」写法：选中池并记住要绑定的版本
+        bound = _match_version_pool_text(text, versions)
+        if bound is not None:
+            selected_id, bound_version = bound
     if not selected_id:
         matches = _match_pool_options(text, options)
         if len(matches) > 1 and "命" not in text:
@@ -927,14 +976,17 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
             if "role" in version and version["role"] == role:
                 version_name = version["name"] if "name" in version else ""
                 break
+    elif bound_version:
+        version_name = bound_version
     else:
         # 选非角色池时不清空已有版本，武器/辅助机需要它联动 UP
         version_name = old_version
 
     await data_manager.set_selected_pool(ev.user_id, ev.bot_id, "gacha", selected_id)
     await data_manager.set_selected_version(ev.user_id, ev.bot_id, version_name or old_version)
+    bound_tip = f"（版本 UP：{bound_version}）" if bound_version else ""
     await bot.send(
-        f"已切换到 {label}，之后 {prefix}抽卡 / {prefix}抽卡武器 / {prefix}抽卡辅助机 使用该版本 UP~",
+        f"已切换到 {label}{bound_tip}，之后 {prefix}抽卡 / {prefix}抽卡武器 / {prefix}抽卡辅助机 使用该版本 UP~",
         at_sender,
     )
 
@@ -948,7 +1000,7 @@ async def _switch_pool(bot: Bot, ev: Event) -> None:
 
     Args:
         text: 卡池编号、卡池名称或「角色 + 类型」关键词；留空则展示版本卡池图、联动卡池图和可选列表。
-              例如 "2"、"3"、"基准研发"、"卡俄斯 命运"、"时崎狂三 联动"、"破渊-主题研发"
+              例如 "2"、"3"、"基准研发"、"卡俄斯 命运"、"卡俄斯 武器"、"卡俄斯 辅助机"、"时崎狂三 联动"、"破渊-主题研发"
     """,
     covers=["切换卡池", "换卡池", "卡池列表", "选卡池"],
     aliases=["战双·切换抽卡卡池"],

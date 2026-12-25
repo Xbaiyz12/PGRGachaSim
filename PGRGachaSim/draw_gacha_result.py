@@ -397,7 +397,7 @@ async def render_pool_select(
     side_cards: list[PoolSelectCard] | None = None,
     side_title: str = "联动卡池",
 ) -> bytes | None:
-    """渲染卡池选择图：左侧 4 列版本卡，最右侧一列纵向排列联动角色卡"""
+    """渲染卡池选择图：左侧 2 列大尺寸版本卡，最右侧一列纵向铺满联动角色卡"""
 
     def _normalize(items: list[PoolSelectCard]) -> list[dict[str, object]]:
         normalized: list[dict[str, object]] = []
@@ -419,14 +419,21 @@ async def render_pool_select(
     if not rendered and rendered_side:
         rendered, rendered_side = rendered_side, []
 
-    # 尺寸与模板中的 CSS 对应：卡宽 360，列距 18，图高 236，文字区高度随最大角色行数增长
-    card_w, gap, cols = 360, 18, 4
+    # 尺寸与模板中的 CSS 对应：内宽 1872 = 2 列版本卡 + 1 列联动卡，卡宽 608、列距 24
+    # 版本卡图高 290，文字区（名称 54 + 每行角色 62）随最大角色行数增长
+    card_w, gap, cols = 608, 24, 2
     max_roles = max([len(card["roles"]) for card in [*rendered, *rendered_side]] or [1]) or 1
-    card_h = 282 + max_roles * 54
+    card_h = 344 + max_roles * 62
     step_y = card_h + gap
     rows_main = (len(rendered) + cols - 1) // cols if rendered else 0
-    rows = max(rows_main, len(rendered_side), 1)
+    rows = max(rows_main, 1)
     grid_h = rows * step_y - gap
+    side_count = len(rendered_side)
+    # 联动列纵向铺满整张图：7 张联动卡平分版本区总高度，卡片与版本行高对齐
+    side_h = card_h
+    if side_count:
+        side_h = max(card_h, (grid_h - (side_count - 1) * gap) // side_count)
+    side_figure_base = side_h - 114
     context = {
         "cards": rendered,
         "side_cards": rendered_side,
@@ -435,12 +442,16 @@ async def render_pool_select(
         "title": title,
         "card_w": card_w,
         "col_step": card_w + gap,
+        "cols": cols,
         "side_left": cols * (card_w + gap),
+        "divider_left": 64 + cols * (card_w + gap) - gap // 2,
         "card_h": card_h,
         "step_y": step_y,
+        "side_h": side_h,
+        "side_figure_base": side_figure_base,
         "grid_h": grid_h,
-        "total_h": 140 + grid_h + 60,
-        "divider_h": grid_h + 68,
+        "total_h": 150 + grid_h + 66,
+        "divider_h": grid_h + 70,
     }
 
     if GachaSimConfig.get_config("PGRGachaRemoteRenderEnable").data:
